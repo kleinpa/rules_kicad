@@ -7,6 +7,8 @@ import os
 import shutil
 from typing import OrderedDict, TextIO, List, Dict, Tuple
 
+import sys
+
 import pcbnew
 from absl import app, flags
 
@@ -64,8 +66,8 @@ def get_builtin_fields(footprint):
         'Designator': str(footprint.GetReference()),
         'Package': str(footprint.GetFPID().GetLibItemName()),
         'Value': str(footprint.GetValue()),
-        'Mid X': str(footprint.GetPosition().x * pcbnew.MM_PER_IU),
-        'Mid Y': str(-footprint.GetPosition().y * pcbnew.MM_PER_IU),
+        'Mid X': str(footprint.GetPosition().x / pcbnew.PCB_IU_PER_MM),
+        'Mid Y': str(-footprint.GetPosition().y / pcbnew.PCB_IU_PER_MM),
         'Rotation': str(footprint.GetOrientationDegrees()),
         'Layer': layer_to_name(footprint.GetLayer()),
     }
@@ -89,7 +91,9 @@ def make_bom(board: pcbnew.BOARD,
                 # This is a hack, but treat Rotation as a special
                 # column and add it's value to the value from KiCAD.
                 for offset_field in ["Rotation"]:
-                    bom_info[offset_field] = str(float(bom_info[offset_field]) + float(component_info[key].pop(offset_field,0)))
+                    bom_info[offset_field] = str(
+                        float(bom_info[offset_field]) +
+                        float(component_info[key].pop(offset_field, 0)))
                 bom_info.update(component_info[key])
             else:
                 logging.warning(f"missing part information for {key}")
@@ -120,7 +124,9 @@ def main(argv):
                 component_info = read_component_file(f)
         with open(FLAGS.output, "w") as f:
             f.write(
-                make_bom(board, field_names=FLAGS.fields, component_info=component_info))
+                make_bom(board,
+                         field_names=FLAGS.fields,
+                         component_info=component_info))
     else:
         raise ValueError("unknown --format value")
 
