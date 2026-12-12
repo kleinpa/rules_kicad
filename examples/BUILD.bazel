@@ -1,7 +1,7 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
-load("@pip//:requirements.bzl", "requirement")
-load("@python_3_10//:defs.bzl", "py_binary")
-load("@rules_kicad//tools:defs.bzl", "kicad_bom", "kicad_gerbers")
+load("@rules_kicad//tools:defs.bzl", "kicad_bom", "kicad_drc_test", "kicad_gerbers", "kicad_render", "kicad_step")
+load("@rules_kicad_pip//:requirements.bzl", "requirement")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 
 kicad_gerbers(
     name = "comet_gerbers",
@@ -38,6 +38,7 @@ py_binary(
     srcs = ["make_demo_donut.py"],
     deps = [
         requirement("absl-py"),
+        requirement("sexpdata"),
     ],
 )
 
@@ -50,12 +51,44 @@ genrule(
 
 kicad_gerbers(
     name = "demo_donut_gerbers",
-    src = "demo_donut",
+    src = ":demo_donut",
 )
 
 kicad_bom(
     name = "demo_donut_bom",
     src = ":demo_donut",
+)
+
+kicad_step(
+    name = "demo_donut_step",
+    src = ":demo_donut",
+    board_only = True,
+)
+
+kicad_render(
+    name = "demo_donut_render",
+    src = ":demo_donut",
+    height = 500,
+    quality = "basic",
+    width = 800,
+)
+
+kicad_drc_test(
+    name = "demo_donut_drc_test",
+    src = ":demo_donut",
+)
+
+py_test(
+    name = "outputs_test",
+    srcs = ["outputs_test.py"],
+    data = [
+        ":comet_bom",
+        ":comet_cpl",
+        ":comet_gerbers",
+        ":demo_donut_gerbers",
+        ":demo_donut_render",
+        ":demo_donut_step",
+    ],
 )
 
 build_test(
@@ -65,6 +98,9 @@ build_test(
         ":comet_bom",
         ":comet_cpl",
         ":demo_donut",
+        ":demo_donut_gerbers",
         ":demo_donut_bom",
+        ":demo_donut_step",
+        ":demo_donut_render",
     ],
 )

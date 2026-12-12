@@ -1,17 +1,14 @@
 # rules_kicad
 
-This repository makes it easy to use limited KiCad automation into the
-build process of other Bazel-based projects using it's [python
-scripting
-interface](https://docs.kicad.org/doxygen-python/index.html).
+Bazel rules wrapping headless `kicad-cli` (KiCad 9 or newer; tested on 10) and pure-Python `sexpdata` S-expression parsing for reproducible PCB fabrication, DRC verification, 3D STEP export, and raytraced rendering.
 
-These rules expect your operating system to have KiCad installed.
+These rules use a hermetic Python toolchain (`rules_python`) and expect `kicad-cli` to be installed on `PATH` (with zero `pcbnew` SWIG C++ Python binding coupling).
 
 ## Usage
 
-In `MODULE.bazel` add:
+In `MODULE.bazel`:
 
-```
+```starlark
 bazel_dep(name = "rules_kicad")
 git_override(
     module_name = "rules_kicad",
@@ -20,29 +17,13 @@ git_override(
 )
 ```
 
-A build rule is provided to create a Gerber archive from a
-`.kicad_pcb` file. This script is tailored somewhat inflexibly to the
-format accepted by JLCPCB.
+### Rules (`@rules_kicad//tools:defs.bzl`)
 
-```Starlark
-load("@rules_kicad//tools:defs.bzl", "kicad_gerbers")
-kicad_gerbers(
-    name = "pcb",
-    src = "pcb.kicad_pcb",
-)
-```
+* **`kicad_gerbers(name, src, layers=[], protel_extensions=True)`**: Exports copper, mask, paste, silkscreen, and `Edge.Cuts` Gerbers plus Excellon drill files via `kicad-cli` into a `.zip` archive ready for JLCPCB. The archive's metadata is fixed, but KiCad writes the plot date into each file, so the bytes differ between builds.
+* **`kicad_bom(name, src, component_file=None, fields=[...])`**: Parses footprints via `sexpdata` to emit BOM or CPL (centroid pick-and-place) `.csv` files, optionally joining against a CSV keyed by `(Package, Value)` for LCSC part numbers and rotation offsets. Footprints marked DNP or excluded from the BOM are left off both; those excluded from position files are left off a CPL (any output asking for `Mid X`, `Mid Y`, `Rotation` or `Layer`). With a `component_file`, parts it does not list are left off too.
+* **`kicad_fill_zones(name, src, project_files=[])`**: The board with its copper zones filled, as `<name>.kicad_pcb` (so `name` must differ from the source file's stem).
+* **`kicad_drc_test(name, src, severity="error", allow_unconnected=False, ignore_types=[], project_files=[])`**: Runs `kicad-cli pcb drc --format json` as a Bazel test target. `severity = "error"` fails on errors only; `"warning"` (or `"all"`) fails on errors and warnings. Violations the project excludes never fail it.
+* **`kicad_step(name, src, board_only=False, subst_models=True)`**: Exports a 3D `.step` mechanical model via `kicad-cli pcb export step`.
+* **`kicad_render(name, src, side="top", width=1600, height=900, quality="high", rotate="")`**: Renders a raytraced 3D `.png` preview via `kicad-cli pcb render`.
 
-BOM generation is a work in progress but limited functionality is
-available via the `kicad_bom()` build rule. This rule accepts an
-optinal CSV file with additional information about each part like
-manufacturer-specififc part numbers. This CSV must have a 'Footprint'
-and 'Value' columns which are used to match parts from the kicad file.
-
-```Starlark
-load("@rules_kicad//tools:defs.bzl", "kicad_bom")
-kicad_bom(
-    name = "comet_bom",
-    src = "comet.kicad_pcb",
-    component_file = "comet_parts.csv",
-)
-```
+`kicad_fill_zones` and `kicad_drc_test` work on a copy of the board, so by default they see only the design rules stored in the board itself. Pass the board's `.kicad_pro` (net classes, clearances, DRC severities and exclusions) and `.kicad_dru` (custom rules) as `project_files` to apply the project's rules.

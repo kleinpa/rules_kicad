@@ -1,11 +1,26 @@
-load("@pip//:requirements.bzl", "requirement")
-load("@python_3_10//:defs.bzl", "py_binary")
+load("@rules_kicad_pip//:requirements.bzl", "requirement")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "kicad_cli_util",
+    srcs = ["kicad_cli_util.py"],
+    visibility = ["//visibility:public"],
+)
+
+py_library(
+    name = "sexp_util",
+    srcs = ["sexp_util.py"],
+    visibility = ["//visibility:public"],
+    deps = [requirement("sexpdata")],
+)
 
 py_binary(
     name = "gerbers",
     srcs = ["gerbers.py"],
     visibility = ["//visibility:public"],
     deps = [
+        ":kicad_cli_util",
+        ":sexp_util",
         requirement("absl-py"),
     ],
 )
@@ -15,6 +30,62 @@ py_binary(
     srcs = ["bom.py"],
     visibility = ["//visibility:public"],
     deps = [
+        ":sexp_util",
         requirement("absl-py"),
+    ],
+)
+
+py_binary(
+    name = "drc",
+    srcs = ["drc.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":kicad_cli_util",
+        requirement("absl-py"),
+    ],
+)
+
+py_binary(
+    name = "step",
+    srcs = ["step.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":kicad_cli_util",
+        requirement("absl-py"),
+    ],
+)
+
+py_binary(
+    name = "render",
+    srcs = ["render.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":kicad_cli_util",
+        requirement("absl-py"),
+    ],
+)
+
+py_binary(
+    name = "fill",
+    srcs = ["fill.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":kicad_cli_util",
+        requirement("absl-py"),
+    ],
+)
+
+py_test(
+    name = "bom_test",
+    srcs = ["bom_test.py"],
+    deps = [":bom"],
+)
+
+py_test(
+    name = "drc_test",
+    srcs = ["drc_test.py"],
+    deps = [
+        ":drc",
+        ":kicad_cli_util",
     ],
 )

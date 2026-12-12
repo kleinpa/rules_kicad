@@ -1,21 +1,18 @@
 module(name = "rules_kicad")
 
-bazel_dep(name = "rules_python", version = "1.2.0")
-bazel_dep(name = "bazel_skylib", version = "1.7.1")
-bazel_dep(name = "rules_foreign_cc", version = "0.14.0")
-bazel_dep(name = "rules_cc", version = "0.1.1")
+bazel_dep(name = "rules_python", version = "1.7.0")
+bazel_dep(name = "bazel_skylib", version = "1.8.2")
 
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
-python.toolchain(python_version = "3.10")
-use_repo(python, "python_3_10")
+python.toolchain(
+    is_default = True,
+    python_version = "3.12",
+)
 
 pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
 pip.parse(
-    hub_name = "pip",
-    python_version = "3.10",
+    hub_name = "rules_kicad_pip",
+    python_version = "3.12",
     requirements_lock = "//:requirements_lock.txt",
 )
-use_repo(pip, "pip")
-
-# Use /usr/bin/python for Kicad
-register_toolchains("//:python_toolchain")
+use_repo(pip, "rules_kicad_pip")
