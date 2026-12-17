@@ -1,5 +1,7 @@
 """Tests for BOM/CPL extraction."""
 
+import csv
+import io
 import unittest
 
 from tools.bom import make_bom, parse_pcb_footprints
@@ -12,9 +14,17 @@ def _board(*footprints: str) -> str:
     return "(kicad_pcb (version 20240108)\n" + "\n".join(footprints) + "\n)"
 
 
-def _fp(ref: str, value: str, attr: str = "smd", props: str = "", lib: str = "R:R_0603") -> str:
+def _fp(
+    ref: str,
+    value: str,
+    attr: str = "smd",
+    props: str = "",
+    lib: str = "R:R_0603",
+    layer: str = "F.Cu",
+    angle: float = 90,
+) -> str:
     return (
-        f'(footprint "{lib}" (layer "F.Cu") (at 10 20 90) (attr {attr})'
+        f'(footprint "{lib}" (layer "{layer}") (at 10 20 {angle}) (attr {attr})'
         f' (property "Reference" "{ref}") (property "Value" "{value}") {props})'
     )
 
@@ -43,6 +53,64 @@ class ParseTest(unittest.TestCase):
         (fp,) = parse_pcb_footprints(_board(_fp("R1", "1k", props='(property "LCSC" "C21190")')))
         self.assertEqual(fp.fields["LCSC Part Number"], "C21190")
 
+    def test_rotation_offset_property_turns_the_part(self):
+        props = '(property "JLCPCB Rotation Offset" "270")'
+        (fp,) = parse_pcb_footprints(_board(_fp("U1", "chip", props=props)))
+        self.assertEqual(fp.fields["Rotation"], "0.0")
+
+
+class PlacementTest(unittest.TestCase):
+    def _place(self, **kwargs):
+        (fp,) = parse_pcb_footprints(_board(_fp("U1", "chip", **kwargs)))
+        return tuple(float(fp.fields[f]) for f in ("Mid X", "Mid Y", "Rotation"))
+
+    def test_bottom_rotation_is_seen_from_the_bottom(self):
+        rotations = {a: self._place(layer="B.Cu", angle=a)[2] for a in (0, 90, 180, -90, -67.5)}
+        self.assertEqual(rotations, {0: 180, 90: 90, 180: 0, -90: 270, -67.5: 247.5})
+
+    def test_rotation_offset_is_the_same_on_either_side(self):
+        props = '(property "JLCPCB Rotation Offset" "90")'
+        self.assertEqual(self._place(props=props, angle=30)[2], 120)
+        self.assertEqual(self._place(props=props, angle=30, layer="B.Cu")[2], 240)
+
+    def test_position_offset_turns_with_the_part(self):
+        props = '(property "JLCPCB Position Offset" "1,5")'
+        self.assertEqual(self._place(props=props, angle=0), (11, -15, 0))
+        self.assertEqual(self._place(props=props, angle=90), (5, -19, 90))
+        # Flipped top to bottom, then turned.
+        self.assertEqual(self._place(props=props, angle=0, layer="B.Cu"), (11, -25, 180))
+        self.assertEqual(self._place(props=props, angle=90, layer="B.Cu"), (15, -19, 90))
+
+    def test_bad_offset_names_the_part(self):
+        with self.assertRaisesRegex(ValueError, r"^U1 \(R_0603 chip\): .*'x,y' in mm"):
+            self._place(props='(property "JLCPCB Position Offset" "5")')
+
+
+class GroupTest(unittest.TestCase):
+    def setUp(self):
+        self.footprints = parse_pcb_footprints(
+            _board(_fp("R10", "1k"), _fp("R3", "2k"), _fp("R2", "1k"))
+        )
+
+    def test_bom_lists_identical_parts_on_one_row(self):
+        self.assertEqual(
+            make_bom(self.footprints, ["Comment", "Designator", "Footprint"]).splitlines(),
+            ["Comment,Designator,Footprint", '1k,"R2,R10",R_0603', "2k,R3,R_0603"],
+        )
+
+    def test_cpl_has_a_row_per_part(self):
+        rows = make_bom(self.footprints, FIELDS_CPL).splitlines()[1:]
+        self.assertEqual([row.split(",")[0] for row in rows], ["R10", "R3", "R2"])
+
+
+class FieldTest(unittest.TestCase):
+    def test_part_missing_a_field_names_the_part(self):
+        footprints = parse_pcb_footprints(
+            _board(_fp("R1", "1k", props='(property "LCSC" "C21190")'), _fp("R2", "2k"))
+        )
+        with self.assertRaisesRegex(ValueError, r"^R2 \(R_0603 2k\) has no 'LCSC Part Number'"):
+            make_bom(footprints, FIELDS_BOM + ["LCSC Part Number"])
+
 
 class ExcludeTest(unittest.TestCase):
     def setUp(self):
@@ -57,7 +125,8 @@ class ExcludeTest(unittest.TestCase):
         )
 
     def _refs(self, fields):
-        return [line.split(",")[0] for line in make_bom(self.footprints, fields).splitlines()[1:]]
+        rows = csv.DictReader(io.StringIO(make_bom(self.footprints, fields)))
+        return [ref for row in rows for ref in row["Designator"].split(",")]
 
     def test_bom_leaves_off_parts_excluded_from_it(self):
         self.assertEqual(self._refs(FIELDS_BOM), ["R1", "TP1"])

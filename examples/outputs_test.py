@@ -32,7 +32,7 @@ class RulesKicadOutputsTest(unittest.TestCase):
         with open(bom_path, "r", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
         self.assertGreater(len(rows), 5)
-        designators = {r["Designator"] for r in rows}
+        designators = [ref for r in rows for ref in r["Designator"].split(",")]
         self.assertIn("U1", designators)
         u1 = next(r for r in rows if r["Designator"] == "U1")
         self.assertEqual(u1["LCSC Part Number"], "C45874")
@@ -40,7 +40,7 @@ class RulesKicadOutputsTest(unittest.TestCase):
         cpl_path = self._rloc("examples/comet_cpl.csv")
         with open(cpl_path, "r", encoding="utf-8") as f:
             cpl_rows = list(csv.DictReader(f))
-        self.assertEqual(len(cpl_rows), len(rows))
+        self.assertCountEqual([r["Designator"] for r in cpl_rows], designators)
         # The crystal X1 sits at 90 degrees, and comet_parts.csv offsets it by +1.
         x1 = next(r for r in cpl_rows if r["Designator"] == "X1")
         self.assertEqual(x1["Rotation"], "91.0")
